@@ -10,7 +10,7 @@ const kv = async (mode, fn) => {
   return new Promise((ok, no) => { t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error); });
 };
 const load = k => kv('readonly', s => s.get(k));
-let state = { open: null, tanks: [], backedUp: 0 };
+let state = { open: null, tanks: [] };
 // The state and any photo change are written together, so a fill-up can't be half saved.
 const commit = (next, photo) => kv('readwrite', s => {
   const q = s.put(next, 'state');
@@ -41,24 +41,6 @@ function lcd(text) {
 }
 
 /* ---------- photos ---------- */
-function exifTime(buf) { // when a gallery photo was really taken
-  const v = new DataView(buf); if (v.byteLength < 20 || v.getUint16(0) !== 0xFFD8) return null;
-  try {
-    for (let p = 2; p + 4 < v.byteLength;) {
-      const m = v.getUint16(p), len = v.getUint16(p + 2);
-      if (m === 0xFFE1 && v.getUint32(p + 4) === 0x45786966) {
-        const b = p + 10, le = v.getUint16(b) === 0x4949, u16 = o => v.getUint16(b + o, le), u32 = o => v.getUint32(b + o, le);
-        const find = (o, tag) => { for (let i = 0, n = u16(o); i < n; i++) if (u16(o + 2 + i * 12) === tag) return u32(o + 2 + i * 12 + 8); return null; };
-        const ex = find(u32(4), 0x8769), at = ex && find(ex, 0x9003); if (!at) return null;
-        const s = String.fromCharCode(...new Uint8Array(buf, b + at, 19)), g = s.match(/^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)$/);
-        return g ? new Date(+g[1], g[2] - 1, +g[3], +g[4], +g[5], +g[6]).getTime() : null;
-      }
-      if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA) return null;
-      p += 2 + len;
-    }
-  } catch (e) { /* no date inside */ }
-  return null;
-}
 function drawTo(im, max) {
   const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
   c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
@@ -90,15 +72,14 @@ const dropShot = () => { if (shotURL) URL.revokeObjectURL(shotURL); shotURL = nu
 const show = html => { view.innerHTML = html; scrollTo(0, 0); };
 const act = map => { for (const k in map) { const el = view.querySelector(`[data-a="${k}"]`); if (el) el.onclick = map[k]; } };
 let pending = null;
-const pick = (kind, source) => { pending = { kind, source }; const i = $(source === 'cam' ? '#cam' : '#gal'); i.value = ''; i.click(); };
-for (const id of ['#cam', '#gal']) $(id).onchange = async e => {
+const snap = kind => { pending = kind; const i = $('#cam'); i.value = ''; i.click(); };
+$('#cam').onchange = async e => {
   const file = e.target.files[0]; if (!file || !pending) return;
-  const { kind, source } = pending; pending = null;
+  const kind = pending, taken = Date.now(); pending = null;
   show('<h1>Reading the numbers…</h1><p class="mute">This happens on your phone.</p>');
-  let photo = null, found = null, taken = Date.now();
-  if (source === 'gal') taken = exifTime(await file.slice(0, 262144).arrayBuffer()) || file.lastModified || taken;
+  let photo = null, found = null;
   try { photo = await openPhoto(file); found = await read(kind, photo.px); } catch (err) { toast('That photo could not be opened. You can type the numbers.'); }
-  (kind === 'pump' ? pumpForm : tripForm)({ photo: photo && photo.jpeg, found, taken: Math.min(taken, Date.now()) });
+  (kind === 'pump' ? pumpForm : tripForm)({ photo: photo && photo.jpeg, found, taken });
 };
 
 /* ---------- screens ---------- */
@@ -133,20 +114,17 @@ function home() {
     <dl><div><dt>Litres added</dt><dd>${nx(o.litres)} L</dd></div><div><dt>Price paid</dt><dd>${nx(o.price)} PKR</dd></div><div><dt>Filled</dt><dd>${when(o.filledAt)}</dd></div></dl>
     <label class="check"><input type="checkbox" id="extra" ${o.extra ? 'checked' : ''}>I added extra fuel to this tank</label>
     <button data-a="trip">Photograph trip KMs</button>
-    <div class="two"><button class="sec" data-a="tripgal">From gallery</button><button class="sec" data-a="triptype">Type KMs</button></div>
+    <button class="sec" data-a="triptype">Type KMs</button>
     <div class="two"><button class="link" data-a="editopen">Edit fill-up</button><button class="link bad" data-a="drop">Delete fill-up</button></div></section>`
     : `<section class="stack">${last ? '' : '<h1>Start with your next fill-up</h1><p class="mute">Photograph the pump when it stops, then reset your trip meter to zero.</p>'}
     <button data-a="pump">Photograph the pump</button>
-    <div class="two"><button class="sec" data-a="pumpgal">From gallery</button><button class="sec" data-a="pumptype">Type numbers</button></div></section>`}
-  ${state.tanks.length ? `<h2>History</h2><section class="stack">${state.tanks.map(card).join('')}</section>` : ''}
-  <section class="stack"><h2>Backup</h2><p class="mute">Your history is only on this phone. Removing the app from the Home Screen can erase it, so save a backup now and then.${state.backedUp ? ` Last backup: ${when(state.backedUp)}.` : ''}</p>
-  <div class="two"><button class="sec" data-a="backup">Save backup</button><button class="sec" data-a="restore">Restore</button></div></section>`);
+    <button class="sec" data-a="pumptype">Type numbers</button></section>`}
+  ${state.tanks.length ? `<h2>History</h2><section class="stack">${state.tanks.map(card).join('')}</section>` : ''}`);
   act({
-    pump: () => pick('pump', 'cam'), pumpgal: () => pick('pump', 'gal'), pumptype: () => pumpForm({ taken: Date.now() }),
-    trip: () => pick('trip', 'cam'), tripgal: () => pick('trip', 'gal'), triptype: () => tripForm({ taken: Date.now() }),
+    pump: () => snap('pump'), pumptype: () => pumpForm({ taken: Date.now() }),
+    trip: () => snap('trip'), triptype: () => tripForm({ taken: Date.now() }),
     editopen: async () => pumpForm({ photo: await load('pumpPhoto'), taken: o.filledAt, edit: o }),
-    drop: async () => { if (confirm('Delete this fill-up and its photo?')) { await commit({ ...state, open: null }, null); home(); } },
-    backup, restore: () => { $('#restore').value = ''; $('#restore').click(); }
+    drop: async () => { if (confirm('Delete this fill-up and its photo?')) { await commit({ ...state, open: null }, null); home(); } }
   });
   if (o) $('#extra').onchange = async e => { await commit({ ...state, open: { ...o, extra: e.target.checked } }); home(); toast(state.open.extra ? 'This tank won’t count in your overall average.' : 'This tank counts again.'); };
   view.querySelectorAll('.tank').forEach(b => b.onclick = () => editTank(b.dataset.id));
@@ -215,30 +193,6 @@ function editTank(id) {
     await commit({ ...state, tanks: state.tanks.map(x => x.id === id ? u : x).sort((x, y) => y.drivenAt - x.drivenAt) }); home(); toast('Tank updated.');
   }), del: async () => { if (confirm('Delete this tank from your history?')) { await commit({ ...state, tanks: state.tanks.filter(x => x.id !== id) }); home(); } } });
 }
-
-/* ---------- backup ---------- */
-async function backup() {
-  const name = `fuel-backup-${localISO(Date.now()).slice(0, 10)}.json`;
-  const f = new File([JSON.stringify({ app: 'fuel-average', version: 1, open: state.open, tanks: state.tanks }, null, 1)], name, { type: 'application/json' });
-  try {
-    if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f] });
-    else { const a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 9e3); }
-    await commit({ ...state, backedUp: Date.now() }); home();
-  } catch (e) { if (e.name !== 'AbortError') toast('The backup could not be saved.'); }
-}
-const ok = (v, lo, hi) => typeof v === 'number' && v >= lo && v <= hi;
-const fill = t => t && ok(t.litres, 0.1, 200) && ok(t.price, 1, 1e6) && ok(t.filledAt, 1, 9e12);
-$('#restore').onchange = async e => {
-  const f = e.target.files[0]; if (!f) return;
-  try {
-    const b = JSON.parse(await f.text());
-    if (b.app !== 'fuel-average' || !Array.isArray(b.tanks) || !b.tanks.every(t => fill(t) && ok(t.km, 1, 3000) && ok(t.drivenAt, 1, 9e12)) || (b.open && !fill(b.open))) throw 0;
-    const clean = t => ({ litres: t.litres, price: t.price, filledAt: t.filledAt, extra: !!t.extra });
-    const have = new Set(state.tanks.map(t => t.id)), add = b.tanks.filter(t => !have.has(String(t.id))).map(t => ({ ...clean(t), id: String(t.id), km: t.km, drivenAt: t.drivenAt }));
-    await commit({ ...state, open: state.open || (b.open ? clean(b.open) : null), tanks: [...state.tanks, ...add].sort((x, y) => y.drivenAt - x.drivenAt) });
-    home(); toast(`Restored ${add.length} ${add.length === 1 ? 'tank' : 'tanks'}.`);
-  } catch (x) { toast('That isn’t a backup from this app.'); }
-};
 
 (async () => {
   try { state = { ...state, ...(await load('state')) }; home(); }

@@ -1,5 +1,5 @@
 // Change VERSION whenever any file changes, so phones pick up the update.
-const VERSION = 'fuel-1';
+const VERSION = 'fuel-2';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'reader.js', 'worker.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(
   caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
