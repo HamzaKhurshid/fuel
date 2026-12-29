@@ -11,12 +11,7 @@ const kv = async (mode, fn) => {
 };
 const load = k => kv('readonly', s => s.get(k));
 let state = { open: null, tanks: [] };
-// The state and any photo change are written together, so a fill-up can't be half saved.
-const commit = (next, photo) => kv('readwrite', s => {
-  const q = s.put(next, 'state');
-  if (photo === null) s.delete('pumpPhoto'); else if (photo) s.put(photo, 'pumpPhoto');
-  return q;
-}).then(() => { state = next; });
+const commit = next => kv('readwrite', s => s.put(next, 'state')).then(() => { state = next; });
 
 /* ---------- small helpers ---------- */
 const $ = s => document.querySelector(s), view = $('#view');
@@ -31,7 +26,7 @@ function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('s
 
 const hero = (label, value) => `<div class="hero"><span>${label}</span>${value ? `<strong>${value}<small> KM/L</small></strong>` : '<strong class="none">No tanks yet</strong>'}</div>`;
 
-/* ---------- photos ---------- */
+/* ---------- photos: shown while checking the numbers, never saved ---------- */
 function drawTo(im, max) {
   const k = Math.min(1, max / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas');
   c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k);
@@ -42,8 +37,7 @@ async function openPhoto(file) {
   try {
     const im = new Image(); im.src = url; await im.decode();
     const [c, x] = drawTo(im, 1000), px = x.getImageData(0, 0, c.width, c.height);
-    const [big] = drawTo(im, 1600), blob = await new Promise(r => big.toBlob(r, 'image/jpeg', 0.8));
-    return { px: { data: px.data, width: px.width, height: px.height }, jpeg: await blob.arrayBuffer() };
+    return { data: px.data, width: px.width, height: px.height };
   } finally { URL.revokeObjectURL(url); }
 }
 let worker, jobs = 0;
@@ -69,16 +63,16 @@ $('#cam').onchange = async e => {
   const kind = pending, taken = Date.now(); pending = null;
   show('<h1>Reading the numbers…</h1><p class="mute">This happens on your phone.</p>');
   let photo = null, found = null;
-  try { photo = await openPhoto(file); found = await read(kind, photo.px); } catch (err) { toast('That photo could not be opened. You can type the numbers.'); }
-  (kind === 'pump' ? pumpForm : tripForm)({ photo: photo && photo.jpeg, found, taken });
+  try { const px = await openPhoto(file); photo = file; found = await read(kind, px); } catch (err) { toast('That photo could not be opened. You can type the numbers.'); }
+  (kind === 'pump' ? pumpForm : tripForm)({ photo, found, taken });
 };
 
 /* ---------- screens ---------- */
 const field = (id, label, value, hint) => `<label class="f" for="${id}">${label}<input id="${id}" type="text" inputmode="decimal" autocomplete="off" value="${value ?? ''}" placeholder="${hint}"></label>`;
 const dateField = (id, label, t) => `<label class="f" for="${id}">${label}<input id="${id}" type="datetime-local" value="${localISO(t)}"></label>`;
-function shot(buf) {
-  dropShot(); if (!buf) return '';
-  shotURL = URL.createObjectURL(new Blob([buf], { type: 'image/jpeg' }));
+function shot(file) {
+  dropShot(); if (!file) return '';
+  shotURL = URL.createObjectURL(file);
   return `<div><div class="shot"><img src="${shotURL}" alt="Your photo"></div><button class="link" data-a="zoom">Zoom photo</button></div>`;
 }
 const zoom = e => { const b = view.querySelector('.shot').classList.toggle('big'); e.target.textContent = b ? 'Show whole photo' : 'Zoom photo'; };
@@ -111,7 +105,7 @@ function home() {
   act({
     pump: () => snap('pump'), pumptype: () => pumpForm({ taken: Date.now() }),
     trip: () => snap('trip'), triptype: () => tripForm({ taken: Date.now() }),
-    drop: async () => { if (confirm('Delete this fill-up and its photo?')) { await commit({ ...state, open: null }, null); home(); } }
+    drop: async () => { if (confirm('Delete this fill-up?')) { await commit({ ...state, open: null }); home(); } }
   });
   view.querySelectorAll('.tank').forEach(b => b.onclick = () => editTank(b.dataset.id));
 }
@@ -130,7 +124,7 @@ function pumpForm({ photo, found, taken }) {
   act({ zoom, back: home, save: once(async () => {
     const n = values(['litres', 'price']); if (!n) return;
     const at = dateOf('#at'); if (!at) return fail('Choose the date and time.');
-    await commit({ ...state, open: { ...n, filledAt: at } }, photo || null);
+    await commit({ ...state, open: { ...n, filledAt: at } });
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
     home(); toast('Saved. Now reset your trip meter to zero.');
   }) });
@@ -152,7 +146,7 @@ function tripForm({ photo, found, taken }) {
     const a = n.km / state.open.litres;
     if ((a < 3 || a > 40) && !confirm(`That gives ${nf(a)} KM/L, which is unusual. Save it anyway?`)) return;
     const t = { id: String(Date.now()), ...state.open, ...n, drivenAt: at };
-    await commit({ ...state, open: null, tanks: [t, ...state.tanks].sort((x, y) => y.drivenAt - x.drivenAt) }, null);
+    await commit({ ...state, open: null, tanks: [t, ...state.tanks].sort((x, y) => y.drivenAt - x.drivenAt) });
     result(t);
   }) });
 }
@@ -160,7 +154,7 @@ function tripForm({ photo, found, taken }) {
 function result(t) {
   dropShot();
   show(`<h1>Tank finished</h1>${hero('This tank', nf(avg(t)))}
-  <p>${nx(t.km, 1)} km ÷ ${nx(t.litres)} L = ${nf(avg(t))} KM/L</p><p class="mute">${nf(t.price / t.km)} PKR per km. The app’s copies of both photos are deleted.</p>
+  <p>${nx(t.km, 1)} km ÷ ${nx(t.litres)} L = ${nf(avg(t))} KM/L</p><p class="mute">${nf(t.price / t.km)} PKR per km.</p>
   <button data-a="back">Done</button>`);
   act({ back: home });
 }
@@ -180,7 +174,7 @@ function editTank(id) {
 }
 
 (async () => {
-  try { state = { ...state, ...(await load('state')) }; home(); }
+  try { state = { ...state, ...(await load('state')) }; home(); kv('readwrite', s => s.delete('pumpPhoto')).catch(() => {}); } // older versions saved a photo
   catch (e) { show('<h1>Storage is blocked</h1><p>Open the app from its Home Screen icon, not in a private Safari tab.</p>'); }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
