@@ -23,7 +23,7 @@ const $ = s => document.querySelector(s), view = $('#view');
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nf = (v, d = 2) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const nx = (v, d = 2) => v.toLocaleString('en-US', { maximumFractionDigits: d });
-const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true });
+const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' at ', ', ');
 const localISO = t => new Date(t - new Date(t).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 const num = s => { s = String(s).trim().replace(/[٫]/g, '.'); if (/^\d+,\d{1,2}$/.test(s)) s = s.replace(',', '.'); s = s.replace(/[,\s]/g, ''); return /^\d*\.?\d+$|^\d+\.$/.test(s) ? Number(s) : NaN; };
 const avg = t => t.km / t.litres;
@@ -97,10 +97,10 @@ const once = fn => async e => { const b = e.currentTarget; if (b.disabled) retur
 
 function home() {
   dropShot();
-  const km = state.tanks.reduce((s, t) => s + t.km, 0), l = state.tanks.reduce((s, t) => s + t.litres, 0), o = state.open;
-  show(`${hero('Overall average', l ? nf(km / l) : '')}
+  const last = state.tanks[0], o = state.open;
+  show(`${hero('Latest average', last ? nf(avg(last)) : '')}
   ${o ? `<section class="card stack"><h2>Current tank</h2>
-    <dl><div><dt>Litres added</dt><dd>${nx(o.litres)} L</dd></div><div><dt>Price paid</dt><dd>${nx(o.price)} PKR</dd></div><div><dt>Filled</dt><dd>${when(o.filledAt)}</dd></div></dl>
+    ${group(o.filledAt, fuelFacts(o))}
     <button data-a="trip">Photograph trip KMs</button>
     <button class="sec" data-a="triptype">Type KMs</button>
     <button class="link bad" data-a="drop">Delete fill-up</button></section>`
@@ -115,10 +115,9 @@ function home() {
   });
   view.querySelectorAll('.tank').forEach(b => b.onclick = () => editTank(b.dataset.id));
 }
-const card = t => `<button class="tank" data-id="${esc(t.id)}"><span class="avg"><span>${nf(avg(t))} KM/L</span><small>${when(t.drivenAt)}</small></span>
-  <dl><div><dt>KMs driven</dt><dd>${nx(t.km, 1)} km<small>${when(t.drivenAt)}</small></dd></div>
-  <div><dt>Litres added</dt><dd>${nx(t.litres)} L<small>${when(t.filledAt)}</small></dd></div>
-  <div><dt>Price paid</dt><dd>${nx(t.price)} PKR<small>${when(t.filledAt)}</small></dd></div></dl></button>`;
+const group = (t, facts) => `<span class="group"><span class="date">${when(t)}</span><span class="facts">${facts.map(([v, k]) => `<span><b>${v}</b><small>${k}</small></span>`).join('')}</span></span>`;
+const fuelFacts = t => [[`${nx(t.litres)} L`, 'Litres added'], [`${nx(t.price)} PKR`, 'Price paid']];
+const card = t => `<button class="tank" data-id="${esc(t.id)}"><span class="avg">${nf(avg(t))} KM/L</span>${group(t.filledAt, fuelFacts(t))}${group(t.drivenAt, [[`${nx(t.km, 1)} km`, 'KMs driven']])}</button>`;
 
 function pumpForm({ photo, found, taken }) {
   const v = found || {};
