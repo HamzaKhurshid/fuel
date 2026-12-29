@@ -29,16 +29,7 @@ const num = s => { s = String(s).trim().replace(/[٫]/g, '.'); if (/^\d+,\d{1,2}
 const avg = t => t.km / t.litres;
 function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('show'), 3500); }
 
-const SEG = { 0: 'abcdef', 1: 'bc', 2: 'abdeg', 3: 'abcdg', 4: 'bcfg', 5: 'acdfg', 6: 'acdefg', 7: 'abc', 8: 'abcdefg', 9: 'abcdfg', '-': 'g' };
-const PATH = { a: 'M3 0H37L30 7H10Z', b: 'M40 3V37L33 33V10Z', c: 'M40 43V77L33 70V47Z', d: 'M10 73H30L37 80H3Z', e: 'M0 43L7 47V70L0 77Z', f: 'M0 3L7 10V33L0 37Z', g: 'M4 40L9 36.5H31L36 40L31 43.5H9Z' };
-function lcd(text) {
-  let x = 0, out = '';
-  for (const c of text) {
-    if (c === '.') { out += `<rect class="on" x="${x - 8}" y="72" width="8" height="8"/>`; x += 6; continue; }
-    out += `<g transform="translate(${x})">` + Object.keys(PATH).map(k => `<path class="${(SEG[c] || '').includes(k) ? 'on' : 'off'}" d="${PATH[k]}"/>`).join('') + '</g>'; x += 54;
-  }
-  return `<svg viewBox="-12 0 ${x} 80" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${esc(text)}"><g transform="skewX(-6)">${out}</g></svg>`;
-}
+const hero = (label, value) => `<div class="hero"><span>${label}</span>${value ? `<strong>${value}<small> KM/L</small></strong>` : '<strong class="none">No tanks yet</strong>'}</div>`;
 
 /* ---------- photos ---------- */
 function drawTo(im, max) {
@@ -106,48 +97,43 @@ const once = fn => async e => { const b = e.currentTarget; if (b.disabled) retur
 
 function home() {
   dropShot();
-  const good = state.tanks.filter(t => !t.extra), km = good.reduce((s, t) => s + t.km, 0), l = good.reduce((s, t) => s + t.litres, 0), o = state.open;
-  const last = state.tanks[0], cost = good.reduce((s, t) => s + t.price, 0);
-  show(`<div class="lcd"><div class="top"><span>Overall average</span><span>KM/L</span></div>${lcd(l ? (km / l).toFixed(2) : '--.--')}</div>
-  ${l ? `<p class="mute">${nx(km, 1)} km on ${nx(l)} L across ${good.length} ${good.length === 1 ? 'tank' : 'tanks'}. Fuel costs you ${nf(cost / km)} PKR per km.</p>` : ''}
+  const km = state.tanks.reduce((s, t) => s + t.km, 0), l = state.tanks.reduce((s, t) => s + t.litres, 0), o = state.open;
+  show(`${hero('Overall average', l ? nf(km / l) : '')}
   ${o ? `<section class="card stack"><h2>Current tank</h2>
     <dl><div><dt>Litres added</dt><dd>${nx(o.litres)} L</dd></div><div><dt>Price paid</dt><dd>${nx(o.price)} PKR</dd></div><div><dt>Filled</dt><dd>${when(o.filledAt)}</dd></div></dl>
-    <label class="check"><input type="checkbox" id="extra" ${o.extra ? 'checked' : ''}>I added extra fuel to this tank</label>
     <button data-a="trip">Photograph trip KMs</button>
     <button class="sec" data-a="triptype">Type KMs</button>
-    <div class="two"><button class="link" data-a="editopen">Edit fill-up</button><button class="link bad" data-a="drop">Delete fill-up</button></div></section>`
-    : `<section class="stack">${last ? '' : '<h1>Start with your next fill-up</h1><p class="mute">Photograph the pump when it stops, then reset your trip meter to zero.</p>'}
+    <button class="link bad" data-a="drop">Delete fill-up</button></section>`
+    : `<section class="stack">${state.tanks.length ? '' : '<h1>Start with your next fill-up</h1>'}
     <button data-a="pump">Photograph the pump</button>
     <button class="sec" data-a="pumptype">Type numbers</button></section>`}
   ${state.tanks.length ? `<h2>History</h2><section class="stack">${state.tanks.map(card).join('')}</section>` : ''}`);
   act({
     pump: () => snap('pump'), pumptype: () => pumpForm({ taken: Date.now() }),
     trip: () => snap('trip'), triptype: () => tripForm({ taken: Date.now() }),
-    editopen: async () => pumpForm({ photo: await load('pumpPhoto'), taken: o.filledAt, edit: o }),
     drop: async () => { if (confirm('Delete this fill-up and its photo?')) { await commit({ ...state, open: null }, null); home(); } }
   });
-  if (o) $('#extra').onchange = async e => { await commit({ ...state, open: { ...o, extra: e.target.checked } }); home(); toast(state.open.extra ? 'This tank won’t count in your overall average.' : 'This tank counts again.'); };
   view.querySelectorAll('.tank').forEach(b => b.onclick = () => editTank(b.dataset.id));
 }
-const card = t => `<button class="tank" data-id="${esc(t.id)}"><span class="avg"><span>${nf(avg(t))} KM/L</span><small>${t.extra ? 'Not counted' : when(t.drivenAt)}</small></span>
+const card = t => `<button class="tank" data-id="${esc(t.id)}"><span class="avg"><span>${nf(avg(t))} KM/L</span><small>${when(t.drivenAt)}</small></span>
   <dl><div><dt>KMs driven</dt><dd>${nx(t.km, 1)} km<small>${when(t.drivenAt)}</small></dd></div>
   <div><dt>Litres added</dt><dd>${nx(t.litres)} L<small>${when(t.filledAt)}</small></dd></div>
   <div><dt>Price paid</dt><dd>${nx(t.price)} PKR<small>${when(t.filledAt)}</small></dd></div></dl></button>`;
 
-function pumpForm({ photo, found, taken, edit }) {
-  const v = edit || found || {};
-  const note = edit || !photo ? '' : !found ? '<p class="note warn">I couldn’t read this one. Type the numbers from the photo.</p>'
+function pumpForm({ photo, found, taken }) {
+  const v = found || {};
+  const note = !photo ? '' : !found ? '<p class="note warn">I couldn’t read this one. Type the numbers from the photo.</p>'
     : found.checked ? `<p class="note good">Litres × rate (${nx(found.rate)}) matches the price. Give it a quick look.</p>` : '<p class="note warn">I’m not sure about these. Check them against the photo.</p>';
-  show(`<h1>${edit ? 'Edit fill-up' : 'Check the fill-up'}</h1>${shot(photo)}${note}
+  show(`<h1>Check the fill-up</h1>${shot(photo)}${note}
   <div class="two">${field('litres', 'Litres added', v.litres, '')}${field('price', 'Price paid (PKR)', v.price, '')}</div>
   ${dateField('at', 'Filled on', taken)}<p id="err" class="err" role="alert"></p>
   <div class="stack"><button data-a="save">Save fill-up</button><button class="sec" data-a="back">Cancel</button></div>`);
   act({ zoom, back: home, save: once(async () => {
     const n = values(['litres', 'price']); if (!n) return;
     const at = dateOf('#at'); if (!at) return fail('Choose the date and time.');
-    await commit({ ...state, open: { extra: false, ...edit, ...n, filledAt: at } }, edit ? undefined : photo || null);
+    await commit({ ...state, open: { ...n, filledAt: at } }, photo || null);
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
-    home(); toast(edit ? 'Fill-up updated.' : 'Saved. Now reset your trip meter to zero.');
+    home(); toast('Saved. Now reset your trip meter to zero.');
   }) });
 }
 
@@ -174,8 +160,8 @@ function tripForm({ photo, found, taken }) {
 
 function result(t) {
   dropShot();
-  show(`<h1>Tank finished</h1><div class="lcd"><div class="top"><span>This tank</span><span>KM/L</span></div>${lcd(nf(avg(t)).replace(/,/g, ''))}</div>
-  <p>${nx(t.km, 1)} km ÷ ${nx(t.litres)} L = ${nf(avg(t))} KM/L</p><p class="mute">${nf(t.price / t.km)} PKR per km. ${t.extra ? 'You added extra fuel, so this tank isn’t in your overall average. ' : ''}The app’s copies of both photos are deleted.</p>
+  show(`<h1>Tank finished</h1>${hero('This tank', nf(avg(t)))}
+  <p>${nx(t.km, 1)} km ÷ ${nx(t.litres)} L = ${nf(avg(t))} KM/L</p><p class="mute">${nf(t.price / t.km)} PKR per km. The app’s copies of both photos are deleted.</p>
   <button data-a="back">Done</button>`);
   act({ back: home });
 }
@@ -184,12 +170,12 @@ function editTank(id) {
   const t = state.tanks.find(x => x.id === id); if (!t) return;
   show(`<h1>Edit tank</h1>${field('km', 'KMs driven', t.km, '')}<div class="two">${field('litres', 'Litres added', t.litres, '')}${field('price', 'Price paid (PKR)', t.price, '')}</div>
   ${dateField('fa', 'Filled on', t.filledAt)}${dateField('at', 'KMs read on', t.drivenAt)}
-  <label class="check"><input type="checkbox" id="ex" ${t.extra ? 'checked' : ''}>I added extra fuel (don’t count this tank)</label><p id="err" class="err" role="alert"></p>
+  <p id="err" class="err" role="alert"></p>
   <div class="stack"><button data-a="save">Save changes</button><button class="sec" data-a="back">Cancel</button><button class="link bad" data-a="del">Delete tank</button></div>`);
   act({ back: home, save: once(async () => {
     const n = values(['km', 'litres', 'price']); if (!n) return;
     const fa = dateOf('#fa'), at = dateOf('#at'); if (!fa || !at) return fail('Choose both dates.'); if (at < fa) return fail('The KMs reading can’t be earlier than the fill-up.');
-    const u = { ...t, ...n, filledAt: fa, drivenAt: at, extra: $('#ex').checked };
+    const u = { ...t, ...n, filledAt: fa, drivenAt: at };
     await commit({ ...state, tanks: state.tanks.map(x => x.id === id ? u : x).sort((x, y) => y.drivenAt - x.drivenAt) }); home(); toast('Tank updated.');
   }), del: async () => { if (confirm('Delete this tank from your history?')) { await commit({ ...state, tanks: state.tanks.filter(x => x.id !== id) }); home(); } } });
 }
