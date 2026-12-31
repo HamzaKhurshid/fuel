@@ -15,7 +15,6 @@ const commit = next => kv('readwrite', s => s.put(next, 'state')).then(() => { s
 
 /* ---------- small helpers ---------- */
 const $ = s => document.querySelector(s), view = $('#view');
-const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const nf = (v, d = 2) => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const nx = (v, d = 2) => v.toLocaleString('en-US', { maximumFractionDigits: d });
 const when = t => new Date(t).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(' at ', ', ');
@@ -107,11 +106,11 @@ function home() {
     trip: () => snap('trip'), triptype: () => tripForm({ taken: Date.now() }),
     drop: async () => { if (confirm('Delete this fill-up?')) { await commit({ ...state, open: null }); home(); } }
   });
-  view.querySelectorAll('.tank').forEach(b => b.onclick = () => editTank(b.dataset.id));
 }
 const group = (t, facts) => `<span class="group"><span class="date">${when(t)}</span><span class="facts">${facts.map(([v, k]) => `<span><b>${v}</b><small>${k}</small></span>`).join('')}</span></span>`;
 const fuelFacts = t => [[`${nx(t.litres)} L`, 'Litres added'], [`${nx(t.price)} PKR`, 'Price paid']];
-const card = t => `<button class="tank" data-id="${esc(t.id)}"><span class="avg">${nf(avg(t))} KM/L</span>${group(t.filledAt, fuelFacts(t))}${group(t.drivenAt, [[`${nx(t.km, 1)} km`, 'KMs driven']])}</button>`;
+// Finished tanks are locked: they can be read but not opened, edited or deleted.
+const card = t => `<article class="tank"><span class="avg">${nf(avg(t))} KM/L</span>${group(t.filledAt, fuelFacts(t))}${group(t.drivenAt, [[`${nx(t.km, 1)} km`, 'KMs driven']])}</article>`;
 
 function pumpForm({ photo, found, taken }) {
   const v = found || {};
@@ -157,20 +156,6 @@ function result(t) {
   <p>${nx(t.km, 1)} km ÷ ${nx(t.litres)} L = ${nf(avg(t))} KM/L</p><p class="mute">${nf(t.price / t.km)} PKR per km.</p>
   <button data-a="back">Done</button>`);
   act({ back: home });
-}
-
-function editTank(id) {
-  const t = state.tanks.find(x => x.id === id); if (!t) return;
-  show(`<h1>Edit tank</h1>${field('km', 'KMs driven', t.km, '')}<div class="two">${field('litres', 'Litres added', t.litres, '')}${field('price', 'Price paid (PKR)', t.price, '')}</div>
-  ${dateField('fa', 'Filled on', t.filledAt)}${dateField('at', 'KMs read on', t.drivenAt)}
-  <p id="err" class="err" role="alert"></p>
-  <div class="stack"><button data-a="save">Save changes</button><button class="sec" data-a="back">Cancel</button><button class="link bad" data-a="del">Delete tank</button></div>`);
-  act({ back: home, save: once(async () => {
-    const n = values(['km', 'litres', 'price']); if (!n) return;
-    const fa = dateOf('#fa'), at = dateOf('#at'); if (!fa || !at) return fail('Choose both dates.'); if (at < fa) return fail('The KMs reading can’t be earlier than the fill-up.');
-    const u = { ...t, ...n, filledAt: fa, drivenAt: at };
-    await commit({ ...state, tanks: state.tanks.map(x => x.id === id ? u : x).sort((x, y) => y.drivenAt - x.drivenAt) }); home(); toast('Tank updated.');
-  }), del: async () => { if (confirm('Delete this tank from your history?')) { await commit({ ...state, tanks: state.tanks.filter(x => x.id !== id) }); home(); } } });
 }
 
 (async () => {

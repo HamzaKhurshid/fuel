@@ -19,7 +19,7 @@ button.bad{color:var(--bad)}button:active{opacity:.75}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}
 .stack{display:flex;flex-direction:column;gap:10px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.tank{text-align:left;font-weight:400;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:15px}
+.tank{-webkit-user-select:none;user-select:none;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:18px;display:grid;gap:15px}
 .tank .avg{font-size:29px;line-height:1.15;font-weight:700}
 .group{display:grid;gap:10px;border-top:1px solid var(--line);padding-top:15px}
 .date{font-size:18px;line-height:1.3;font-weight:600}
