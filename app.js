@@ -53,10 +53,12 @@ function read(kind, img) {
 }
 let shotURL = null;
 const dropShot = () => { if (shotURL) URL.revokeObjectURL(shotURL); shotURL = null; };
-const show = html => { view.innerHTML = html; scrollTo(0, 0); };
+let atHome = false;
+const show = html => { atHome = false; view.innerHTML = html; scrollTo(0, 0); };
 const act = map => { for (const k in map) { const el = view.querySelector(`[data-a="${k}"]`); if (el) el.onclick = map[k]; } };
 let pending = null;
 const snap = kind => { pending = kind; const i = $('#cam'); i.value = ''; i.click(); };
+$('#cam').addEventListener('cancel', () => { pending = null; });
 $('#cam').onchange = async e => {
   const file = e.target.files[0]; if (!file || !pending) return;
   const kind = pending, taken = Date.now(); pending = null;
@@ -106,6 +108,7 @@ function home() {
     trip: () => snap('trip'), triptype: () => tripForm({ taken: Date.now() }),
     drop: async () => { if (confirm('Delete this fill-up?')) { await commit({ ...state, open: null }); home(); } }
   });
+  atHome = true; setTimeout(applyUpdate, 4000); // let any message be read first
 }
 const group = (t, facts) => `<span class="group"><span class="date">${when(t)}</span><span class="facts">${facts.map(([v, k]) => `<span><b>${v}</b><small>${k}</small></span>`).join('')}</span></span>`;
 const fuelFacts = t => [[`${nx(t.litres)} L`, 'Litres added'], [`${nx(t.price)} PKR`, 'Price paid']];
@@ -158,8 +161,18 @@ function result(t) {
   act({ back: home });
 }
 
+/* ---------- updates: look for one each time the app is opened, and never interrupt a form or the camera ---------- */
+let updateReady = false;
+const applyUpdate = () => { if (updateReady && atHome && !pending) { updateReady = false; location.reload(); } };
+async function keepUpdated() {
+  const sw = navigator.serviceWorker, had = !!sw.controller;
+  sw.addEventListener('controllerchange', () => { if (had) { updateReady = true; applyUpdate(); } });
+  const reg = await sw.register('sw.js', { updateViaCache: 'none' });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { applyUpdate(); reg.update().catch(() => {}); } });
+}
+
 (async () => {
   try { state = { ...state, ...(await load('state')) }; home(); kv('readwrite', s => s.delete('pumpPhoto')).catch(() => {}); } // older versions saved a photo
   catch (e) { show('<h1>Storage is blocked</h1><p>Open the app from its Home Screen icon, not in a private Safari tab.</p>'); }
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) keepUpdated().catch(() => {});
 })();
